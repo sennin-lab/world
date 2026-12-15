@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Modern Tokyo Urban 3D — 現代東京 3D都市ビジュアライゼーション</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div id="crosshair"></div>
+
+    <div id="fp-hint-banner" class="glass-panel rounded-full px-4 py-1.5 text-[11px] font-semibold text-slate-800 whitespace-nowrap">
+        画面ドラッグ/クリックで視点操作 | WASD/矢印: 移動 | Shift: ダッシュ | Space: ジャンプ | H: HUD隠す
+    </div>
+
+    <button id="hud-restore-btn" type="button" class="glass-panel px-3.5 py-2 rounded-2xl text-xs font-bold text-slate-800 hover:bg-white transition items-center gap-1.5 shadow-lg">
+        <span>HUD表示 (H)</span>
+    </button>
+
+    <div id="diagnostic-banner" class="rounded-2xl bg-slate-900/95 text-slate-100 border border-amber-400/60 px-4 py-3 shadow-2xl">
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold text-amber-300 mb-1">診断メッセージ</div>
+                <pre id="diagnostic-text" class="text-[11px] font-mono text-slate-200 whitespace-pre-wrap break-words m-0"></pre>
+            </div>
+            <button id="dismiss-diag-btn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 shrink-0">
+                閉じる
+            </button>
+        </div>
+    </div>
+
+    <div id="mobile-controls">
+        <div id="move-stick" class="stick-base" aria-label="移動スティック">
+            <div id="move-knob" class="stick-knob"></div>
+        </div>
+        <div id="mobile-action-btns">
+            <button id="mobile-jump-btn" type="button" class="mobile-act-btn">ジャンプ</button>
+            <button id="mobile-sprint-btn" type="button" class="mobile-act-btn">ダッシュ</button>
+        </div>
+    </div>
+
+    <div id="ui-layer" class="flex flex-col justify-between p-2.5 sm:p-5">
+        <div class="flex items-start justify-between gap-2 sm:gap-3 flex-wrap">
+            <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 pointer-events-auto">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="w-2.5 h-2.5 rounded-full bg-sky-600"></span>
+                    <h1 class="text-xs sm:text-base font-bold tracking-tight text-slate-800">
+                        MODERN TOKYO URBAN 3D
+                    </h1>
+                    <span id="time-display" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                        昼下がり
+                    </span>
+                    <span id="engine-status-badge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-800 text-emerald-300">
+                        WebGL2
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-600 mt-0.5 hidden sm:block">
+                    ドラッグ回転・スクロール拡縮・右ドラッグ平行移動 / 一人称ではWASD・マウス視点・HキーでHUD切替
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="toggle-hud-btn" type="button" class="glass-panel px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-white transition flex items-center gap-1">
+                    <span>HUD表示 (H)</span>
+                </button>
+                <button id="toggle-panel-btn" type="button" class="glass-panel px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-white transition flex items-center gap-1.5">
+                    <span>環境コントロール</span>
+                    <span id="panel-arrow">▲</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="control-panel" class="glass-panel rounded-2xl p-3.5 sm:p-4 w-full max-w-[304px] self-end pointer-events-auto my-1.5 sm:my-2 max-h-[58vh] sm:max-h-[70vh] overflow-y-auto no-scrollbar">
+            <div class="mb-3.5">
+                <div class="flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1.5">
+                    <span>描画エンジン</span>
+                    <span id="engine-note" class="text-[10px] text-slate-500 font-normal">WebGL2標準</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" id="mode-webgl2-btn" class="engine-btn btn-active py-1.5 px-2 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        WebGL2 (ポスト処理)
+                    </button>
+                    <button type="button" id="mode-webgpu-btn" class="engine-btn py-1.5 px-2 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        WebGPU (安全切替)
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-3.5">
+                <div class="text-[11px] font-semibold text-slate-700 mb-1.5">時間帯プリセット</div>
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button type="button" data-time="morning" class="time-btn py-2 px-1.5 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        朝の光
+                    </button>
+                    <button type="button" data-time="afternoon" class="time-btn btn-active py-2 px-1.5 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        昼下がり
+                    </button>
+                    <button type="button" data-time="golden" class="time-btn py-2 px-1.5 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        夕方
+                    </button>
+                    <button type="button" data-time="twilight" class="time-btn py-2 px-1.5 rounded-lg bg-white/75 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-white transition">
+                        薄暮
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-4 flex items-center justify-between bg-slate-900/5 rounded-xl px-3 py-2 border border-slate-200/80">
+                <div>
+                    <div class="text-[11px] font-semibold text-slate-700">街路灯・建物照明</div>
+                    <div class="text-[10px] text-slate-500">夕方・薄暮は自動点灯</div>
+                </div>
+                <button id="toggle-lights-btn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-bold transition">
+                    OFF (消灯)
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">太陽高度 (影の長さ)</span>
+                        <span id="sun-elev-val" class="font-mono font-semibold text-sky-700">52°</span>
+                    </div>
+                    <input type="range" id="sun-elev-slider" min="4" max="78" step="1" value="52" class="w-full">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">太陽方位角</span>
+                        <span id="sun-azim-val" class="font-mono font-semibold text-sky-700">135°</span>
+                    </div>
+                    <input type="range" id="sun-azim-slider" min="0" max="360" step="2" value="135" class="w-full">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">雲量 (Cloud Cover)</span>
+                        <span id="cloud-val" class="font-mono font-semibold text-sky-700">42%</span>
+                    </div>
+                    <input type="range" id="cloud-slider" min="0" max="100" step="2" value="42" class="w-full">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">カメラ露出 (Exposure)</span>
+                        <span id="exposure-val" class="font-mono font-semibold text-sky-700">1.05</span>
+                    </div>
+                    <input type="range" id="exposure-slider" min="0.7" max="1.5" step="0.02" value="1.05" class="w-full">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">ブルーム強度 (Bloom)</span>
+                        <span id="bloom-val" class="font-mono font-semibold text-sky-700">0.22</span>
+                    </div>
+                    <input type="range" id="bloom-slider" min="0.0" max="0.8" step="0.02" value="0.22" class="w-full">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-600 font-medium">空気遠近法 (霞み濃度)</span>
+                        <span id="fog-val" class="font-mono font-semibold text-sky-700">0.0016</span>
+                    </div>
+                    <input type="range" id="fog-slider" min="0.0004" max="0.0045" step="0.0002" value="0.0016" class="w-full">
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col items-center gap-2">
+            <div class="glass-panel rounded-2xl p-1.5 pointer-events-auto flex items-center gap-1.5 max-w-full overflow-x-auto no-scrollbar">
+                <button type="button" data-cam="firstperson" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    一人称探索
+                </button>
+                <button type="button" data-cam="overpass" class="cam-btn btn-active whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition">
+                    歩道橋の上
+                </button>
+                <button type="button" data-cam="street" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition">
+                    交差点・歩行者視点
+                </button>
+                <button type="button" data-cam="boulevard" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition">
+                    大通り・並木道
+                </button>
+                <button type="button" data-cam="rooftop" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition">
+                    高層ビル屋上展望
+                </button>
+                <button type="button" data-cam="aerial" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition">
+                    全体俯瞰
+                </button>
+                <button type="button" data-cam="tour" class="cam-btn whitespace-nowrap px-3.5 py-2 rounded-xl bg-white/75 border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white transition flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-sky-500 animate-pulse"></span>
+                    シネマティック巡回
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
