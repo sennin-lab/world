@@ -1,6 +1,6 @@
-import { state, fpPlayer } from '../core/config.js';
+import { state } from '../core/config.js';
 import { renderer, controls } from '../core/scene.js';
-import { getSupportHeightAt } from '../player/physics.js';
+import { respawnFirstPerson } from '../player/physics.js';
 import { resetFirstPersonInputs } from '../player/input.js';
 import { updateMobileControlsVisibility } from './hud.js';
 
@@ -24,11 +24,8 @@ export function setCameraMode(mode) {
     if (mode === 'firstperson') {
         state.isTransitioningCam = false;
         controls.enabled = false;
-        fpPlayer.position.set(14.0, getSupportHeightAt(14.0, 22.0, 0.5), 22.0);
-        fpPlayer.velocityY = 0;
-        fpPlayer.isGrounded = true;
-        fpPlayer.yaw = -0.55;
-        fpPlayer.pitch = 0.04;
+        resetFirstPersonInputs();
+        respawnFirstPerson();
         if (crosshairEl) crosshairEl.style.display = 'block';
         if (fpHintBannerEl) fpHintBannerEl.style.display = 'block';
         updateMobileControlsVisibility();

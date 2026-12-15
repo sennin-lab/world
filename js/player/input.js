@@ -2,32 +2,59 @@ import * as THREE from 'three';
 import { state, fpPlayer } from '../core/config.js';
 import { renderer } from '../core/scene.js';
 
+const STICK_TRAVEL = 34;
+const STICK_DEAD_ZONE = 0.12;
+const MOUSE_LOCKED_SENSITIVITY = 0.0022;
+const MOUSE_DRAG_SENSITIVITY = 0.0031;
+const TOUCH_LOOK_SENSITIVITY = 0.0055;
+const PITCH_LIMIT = Math.PI * 0.47;
+const JUMP_SPEED = 6.2;
+
 const moveStickEl = document.getElementById('move-stick');
 const moveKnobEl = document.getElementById('move-knob');
 const mobileJumpBtn = document.getElementById('mobile-jump-btn');
 const mobileSprintBtn = document.getElementById('mobile-sprint-btn');
-const stickMaxRadius = 34;
 
-let movePointerId = null;
-let lookTouchId = null;
+let stickPointerId = null;
+let stickCenterX = 0;
+let stickCenterY = 0;
+let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 
-let isDraggingFpLook = false;
-let lastFpMouseX = 0;
-let lastFpMouseY = 0;
+function applyLook(dx, dy, sensitivity) {
+    fpPlayer.yaw -= dx * sensitivity;
+    fpPlayer.pitch = THREE.MathUtils.clamp(fpPlayer.pitch - dy * sensitivity, -PITCH_LIMIT, PITCH_LIMIT);
+}
 
-export function updateStickKnob(dx, dy) {
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, stickMaxRadius);
-    const angle = Math.atan2(dy, dx);
-    const kx = Math.cos(angle) * clamped;
-    const ky = Math.sin(angle) * clamped;
-    if (moveKnobEl) {
-        moveKnobEl.style.transform = `translate(${kx}px, ${ky}px)`;
+function setStick(dx, dy) {
+    let nx = dx / STICK_TRAVEL;
+    let ny = dy / STICK_TRAVEL;
+    const len = Math.hypot(nx, ny);
+    if (len > 1) {
+        nx /= len;
+        ny /= len;
     }
-    fpPlayer.stickMove.x = dist > 0 ? kx / stickMaxRadius : 0;
-    fpPlayer.stickMove.y = dist > 0 ? ky / stickMaxRadius : 0;
+    const mag = Math.hypot(nx, ny);
+    let mx = 0;
+    let my = 0;
+    if (mag > STICK_DEAD_ZONE) {
+        const k = ((mag - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE)) / mag;
+        mx = nx * k;
+        my = ny * k;
+    }
+    fpPlayer.stickMove.x = mx;
+    fpPlayer.stickMove.y = my;
+    if (moveKnobEl) {
+        moveKnobEl.style.transform = `translate(${nx * STICK_TRAVEL}px, ${ny * STICK_TRAVEL}px)`;
+    }
+}
+
+function jump() {
+    if (fpPlayer.isGrounded) {
+        fpPlayer.velocityY = JUMP_SPEED;
+        fpPlayer.isGrounded = false;
+    }
 }
 
 export function resetFirstPersonInputs() {
@@ -36,30 +63,14 @@ export function resetFirstPersonInputs() {
     fpPlayer.keys.left = false;
     fpPlayer.keys.right = false;
     fpPlayer.keys.sprint = false;
-    fpPlayer.stickMove.x = 0;
-    fpPlayer.stickMove.y = 0;
-    updateStickKnob(0, 0);
-}
-
-function stickFromPointer(e) {
-    if (!moveStickEl) return;
-    const rect = moveStickEl.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    updateStickKnob(e.clientX - cx, e.clientY - cy);
-}
-
-function jump() {
-    if (fpPlayer.isGrounded) {
-        fpPlayer.velocityY = 6.2;
-        fpPlayer.isGrounded = false;
-    }
+    fpPlayer.sprinting = false;
+    mobileSprintBtn?.classList.remove('active-btn');
+    setStick(0, 0);
 }
 
 function bindKeyboard() {
     window.addEventListener('keydown', (e) => {
         if (state.cameraMode !== 'firstperson') return;
-
         switch (e.code) {
             case 'KeyW':
             case 'ArrowUp':
@@ -82,6 +93,7 @@ function bindKeyboard() {
                 fpPlayer.keys.sprint = true;
                 break;
             case 'Space':
+                e.preventDefault();
                 jump();
                 break;
         }
@@ -115,116 +127,77 @@ function bindKeyboard() {
     window.addEventListener('blur', resetFirstPersonInputs);
 }
 
-function bindMouseLook() {
-    renderer.domElement.addEventListener('mousedown', (e) => {
-        if (state.cameraMode !== 'firstperson' || e.button !== 0) return;
-        isDraggingFpLook = true;
-        lastFpMouseX = e.clientX;
-        lastFpMouseY = e.clientY;
-        if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
-            try {
-                renderer.domElement.requestPointerLock();
-            } catch (_) {
-            }
+function bindLook() {
+    const canvas = renderer.domElement;
+
+    canvas.addEventListener('pointerdown', (e) => {
+        if (state.cameraMode !== 'firstperson') return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (lookPointerId !== null) return;
+        lookPointerId = e.pointerId;
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        if (e.pointerType === 'mouse' && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+            try { canvas.requestPointerLock(); } catch (_) {}
         }
     });
 
-    window.addEventListener('mouseup', () => {
-        isDraggingFpLook = false;
+    canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== lookPointerId || state.cameraMode !== 'firstperson') return;
+        if (e.pointerType === 'mouse' && document.pointerLockElement === canvas) return;
+        const sensitivity = e.pointerType === 'touch' ? TOUCH_LOOK_SENSITIVITY : MOUSE_DRAG_SENSITIVITY;
+        applyLook(e.clientX - lastLookX, e.clientY - lastLookY, sensitivity);
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
     });
+
+    const endLook = (e) => {
+        if (e.pointerId !== lookPointerId) return;
+        lookPointerId = null;
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    };
+    canvas.addEventListener('pointerup', endLook);
+    canvas.addEventListener('pointercancel', endLook);
+    canvas.addEventListener('lostpointercapture', endLook);
 
     window.addEventListener('mousemove', (e) => {
         if (state.cameraMode !== 'firstperson') return;
-        const sensitivity = 0.0022;
-        if (document.pointerLockElement === renderer.domElement) {
-            fpPlayer.yaw -= e.movementX * sensitivity;
-            fpPlayer.pitch = THREE.MathUtils.clamp(
-                fpPlayer.pitch - e.movementY * sensitivity,
-                -Math.PI * 0.47,
-                Math.PI * 0.47
-            );
-        } else if (isDraggingFpLook) {
-            const dx = e.clientX - lastFpMouseX;
-            const dy = e.clientY - lastFpMouseY;
-            lastFpMouseX = e.clientX;
-            lastFpMouseY = e.clientY;
-            fpPlayer.yaw -= dx * sensitivity * 1.4;
-            fpPlayer.pitch = THREE.MathUtils.clamp(
-                fpPlayer.pitch - dy * sensitivity * 1.4,
-                -Math.PI * 0.47,
-                Math.PI * 0.47
-            );
+        if (document.pointerLockElement === canvas) {
+            applyLook(e.movementX, e.movementY, MOUSE_LOCKED_SENSITIVITY);
         }
     });
 }
 
 function bindStick() {
-    moveStickEl?.addEventListener('pointerdown', (e) => {
+    if (!moveStickEl) return;
+
+    moveStickEl.addEventListener('pointerdown', (e) => {
         if (state.cameraMode !== 'firstperson') return;
         e.preventDefault();
-        movePointerId = e.pointerId;
+        stickPointerId = e.pointerId;
+        const rect = moveStickEl.getBoundingClientRect();
+        stickCenterX = rect.left + rect.width / 2;
+        stickCenterY = rect.top + rect.height / 2;
         try { moveStickEl.setPointerCapture(e.pointerId); } catch (_) {}
-        stickFromPointer(e);
+        setStick(e.clientX - stickCenterX, e.clientY - stickCenterY);
     });
 
-    moveStickEl?.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== movePointerId) return;
+    moveStickEl.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== stickPointerId) return;
         e.preventDefault();
-        stickFromPointer(e);
+        setStick(e.clientX - stickCenterX, e.clientY - stickCenterY);
     });
 
-    const releaseStick = (e) => {
-        if (e.pointerId !== movePointerId) return;
-        movePointerId = null;
+    const endStick = (e) => {
+        if (e.pointerId !== stickPointerId) return;
+        stickPointerId = null;
         try { moveStickEl.releasePointerCapture(e.pointerId); } catch (_) {}
-        updateStickKnob(0, 0);
+        setStick(0, 0);
     };
-    moveStickEl?.addEventListener('pointerup', releaseStick);
-    moveStickEl?.addEventListener('pointercancel', releaseStick);
-    moveStickEl?.addEventListener('lostpointercapture', releaseStick);
-}
-
-function bindTouchLook() {
-    renderer.domElement.addEventListener('touchstart', (e) => {
-        if (state.cameraMode !== 'firstperson') return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (lookTouchId === null) {
-                lookTouchId = t.identifier;
-                lastLookX = t.clientX;
-                lastLookY = t.clientY;
-            }
-        }
-    }, { passive: true });
-
-    renderer.domElement.addEventListener('touchmove', (e) => {
-        if (state.cameraMode !== 'firstperson' || lookTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (t.identifier === lookTouchId) {
-                const dx = t.clientX - lastLookX;
-                const dy = t.clientY - lastLookY;
-                lastLookX = t.clientX;
-                lastLookY = t.clientY;
-                fpPlayer.yaw -= dx * 0.0055;
-                fpPlayer.pitch = THREE.MathUtils.clamp(
-                    fpPlayer.pitch - dy * 0.0055,
-                    -Math.PI * 0.47,
-                    Math.PI * 0.47
-                );
-            }
-        }
-    }, { passive: true });
-
-    const clearLookTouch = (e) => {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === lookTouchId) {
-                lookTouchId = null;
-            }
-        }
-    };
-    renderer.domElement.addEventListener('touchend', clearLookTouch);
-    renderer.domElement.addEventListener('touchcancel', clearLookTouch);
+    moveStickEl.addEventListener('pointerup', endStick);
+    moveStickEl.addEventListener('pointercancel', endStick);
+    moveStickEl.addEventListener('lostpointercapture', endStick);
 }
 
 function bindActionButtons() {
@@ -233,15 +206,31 @@ function bindActionButtons() {
         if (state.cameraMode === 'firstperson') jump();
     });
 
-    mobileSprintBtn?.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        fpPlayer.sprinting = !fpPlayer.sprinting;
-        mobileSprintBtn.classList.toggle('active-btn', fpPlayer.sprinting);
+    if (mobileSprintBtn) {
+        const startSprint = (e) => {
+            e.preventDefault();
+            fpPlayer.sprinting = true;
+            mobileSprintBtn.classList.add('active-btn');
+        };
+        const stopSprint = () => {
+            fpPlayer.sprinting = false;
+            mobileSprintBtn.classList.remove('active-btn');
+        };
+        mobileSprintBtn.addEventListener('pointerdown', startSprint);
+        mobileSprintBtn.addEventListener('pointerup', stopSprint);
+        mobileSprintBtn.addEventListener('pointercancel', stopSprint);
+        mobileSprintBtn.addEventListener('pointerleave', stopSprint);
+    }
+}
+
+function bindContextMenu() {
+    document.addEventListener('contextmenu', (e) => {
+        if (state.cameraMode === 'firstperson') e.preventDefault();
     });
 }
 
 bindKeyboard();
-bindMouseLook();
+bindLook();
 bindStick();
-bindTouchLook();
 bindActionButtons();
+bindContextMenu();

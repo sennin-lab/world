@@ -2,13 +2,23 @@ import * as THREE from 'three';
 import { CITY, STEP, fpPlayer } from '../core/config.js';
 import { camera } from '../core/scene.js';
 import { walkableSurfaces, solidObstacles } from '../core/registry.js';
+import { getVehicleBoxes } from '../vehicles/vehicles.js';
+
+const HEAD_HEIGHT = 1.65;
+const STEP_UP_LIMIT = 0.65;
+const FALL_RESPAWN_Y = -20;
+const SPAWN_X = 14;
+const SPAWN_Z = 17;
+const WALK_SPEED = 5.4;
+const SPRINT_SPEED = 10.5;
+const GRAVITY = 16.5;
 
 export function getSupportHeightAt(x, z, currentFeetY) {
     let bestY = 0.0;
     for (let i = 0; i < walkableSurfaces.length; i++) {
         const s = walkableSurfaces[i];
         if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
-            if (s.topY <= currentFeetY + 0.65 && s.topY > bestY) {
+            if (s.topY <= currentFeetY + STEP_UP_LIMIT && s.topY > bestY) {
                 bestY = s.topY;
             }
         }
@@ -16,10 +26,10 @@ export function getSupportHeightAt(x, z, currentFeetY) {
     return bestY;
 }
 
-export function resolveHorizontalCollisions(pos, feetY, radius) {
-    for (let i = 0; i < solidObstacles.length; i++) {
-        const b = solidObstacles[i];
-        if (feetY + 1.65 < b.bottomY || feetY > b.topY) continue;
+function pushOutOfBoxes(pos, feetY, radius, boxes) {
+    for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (feetY + HEAD_HEIGHT < b.bottomY || feetY > b.topY) continue;
 
         const closestX = THREE.MathUtils.clamp(pos.x, b.minX, b.maxX);
         const closestZ = THREE.MathUtils.clamp(pos.z, b.minZ, b.maxZ);
@@ -48,12 +58,54 @@ export function resolveHorizontalCollisions(pos, feetY, radius) {
     }
 }
 
+function isBlocked(x, z, feetY, radius, boxes) {
+    for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (feetY + HEAD_HEIGHT < b.bottomY || feetY > b.topY) continue;
+        const closestX = THREE.MathUtils.clamp(x, b.minX, b.maxX);
+        const closestZ = THREE.MathUtils.clamp(z, b.minZ, b.maxZ);
+        const dx = x - closestX;
+        const dz = z - closestZ;
+        if (dx * dx + dz * dz < radius * radius) return true;
+    }
+    return false;
+}
+
+export function findSpawnPosition(startX, startZ) {
+    const radius = fpPlayer.radius + 0.1;
+    const vehicleBoxes = getVehicleBoxes();
+    for (let ring = 0; ring <= 12; ring++) {
+        const steps = ring === 0 ? 1 : ring * 8;
+        for (let k = 0; k < steps; k++) {
+            const ang = (k / steps) * Math.PI * 2;
+            const x = startX + Math.cos(ang) * ring;
+            const z = startZ + Math.sin(ang) * ring;
+            const y = getSupportHeightAt(x, z, 0.5);
+            if (y < 0.1) continue;
+            if (!isBlocked(x, z, y, radius, solidObstacles) && !isBlocked(x, z, y, radius, vehicleBoxes)) {
+                return { x, y, z };
+            }
+        }
+    }
+    return { x: startX, y: CITY.sidewalkHeight, z: startZ };
+}
+
+export function respawnFirstPerson() {
+    const spawn = findSpawnPosition(SPAWN_X, SPAWN_Z);
+    fpPlayer.position.set(spawn.x, spawn.y, spawn.z);
+    fpPlayer.velocityY = 0;
+    fpPlayer.isGrounded = true;
+    fpPlayer.yaw = -0.55;
+    fpPlayer.pitch = 0.04;
+    fpPlayer.walkPhase = 0;
+}
+
 export function updateFirstPerson(delta) {
     const moveForward = (fpPlayer.keys.forward ? 1 : 0) - (fpPlayer.keys.backward ? 1 : 0) - fpPlayer.stickMove.y;
     const moveRight = (fpPlayer.keys.right ? 1 : 0) - (fpPlayer.keys.left ? 1 : 0) + fpPlayer.stickMove.x;
 
     const isSprinting = fpPlayer.keys.sprint || fpPlayer.sprinting;
-    const speed = isSprinting ? 10.5 : 5.4;
+    const speed = isSprinting ? SPRINT_SPEED : WALK_SPEED;
 
     const forwardVec = new THREE.Vector3(-Math.sin(fpPlayer.yaw), 0, -Math.cos(fpPlayer.yaw));
     const rightVec = new THREE.Vector3(Math.cos(fpPlayer.yaw), 0, -Math.sin(fpPlayer.yaw));
@@ -77,9 +129,11 @@ export function updateFirstPerson(delta) {
     fpPlayer.position.x = THREE.MathUtils.clamp(fpPlayer.position.x, -maxBound, maxBound);
     fpPlayer.position.z = THREE.MathUtils.clamp(fpPlayer.position.z, -maxBound, maxBound);
 
-    resolveHorizontalCollisions(fpPlayer.position, fpPlayer.position.y, fpPlayer.radius);
+    const vehicleBoxes = getVehicleBoxes();
+    pushOutOfBoxes(fpPlayer.position, fpPlayer.position.y, fpPlayer.radius, solidObstacles);
+    pushOutOfBoxes(fpPlayer.position, fpPlayer.position.y, fpPlayer.radius, vehicleBoxes);
 
-    fpPlayer.velocityY -= 16.5 * delta;
+    fpPlayer.velocityY -= GRAVITY * delta;
     fpPlayer.position.y += fpPlayer.velocityY * delta;
 
     const groundY = getSupportHeightAt(fpPlayer.position.x, fpPlayer.position.z, fpPlayer.position.y);
@@ -89,6 +143,10 @@ export function updateFirstPerson(delta) {
         fpPlayer.isGrounded = true;
     } else {
         fpPlayer.isGrounded = false;
+    }
+
+    if (fpPlayer.position.y < FALL_RESPAWN_Y) {
+        respawnFirstPerson();
     }
 
     const bobOffset = fpPlayer.isGrounded && horizSpeed > 0.05

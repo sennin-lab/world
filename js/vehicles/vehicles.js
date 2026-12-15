@@ -153,7 +153,10 @@ export function buildVehicles() {
             alongX,
             dir,
             maxSpeed: spec.type === 'bus' ? 10 : (13 + Math.random() * 5),
-            limit
+            limit,
+            halfW: spec.w / 2,
+            halfL: spec.l / 2,
+            height: spec.h
         });
     }
 }
@@ -175,4 +178,19 @@ export function updateVehicles(delta) {
             v.wheels[w].rotation.x += stepDist / 0.35;
         }
     }
+}
+
+const vehicleBoxes = [];
+
+export function getVehicleBoxes() {
+    vehicleBoxes.length = 0;
+    for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        const x = v.mesh.position.x;
+        const z = v.mesh.position.z;
+        const hx = v.alongX ? v.halfL : v.halfW;
+        const hz = v.alongX ? v.halfW : v.halfL;
+        vehicleBoxes.push({ minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz, bottomY: 0, topY: v.height });
+    }
+    return vehicleBoxes;
 }

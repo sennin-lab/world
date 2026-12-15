@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { state } from './config.js';
+import { state, IS_TOUCH, MAX_PIXEL_RATIO } from './config.js';
 import { createPhysicalSky } from '../sky/physicalSky.js';
 
 const container = document.getElementById('canvas-container');
@@ -19,7 +19,7 @@ export const renderer = new THREE.WebGLRenderer({
     powerPreference: 'high-performance',
     stencil: false
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -123,7 +123,8 @@ scene.add(hemiLight);
 
 export const sunLight = new THREE.DirectionalLight(0xfffdf5, 3.1);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(4096, 4096);
+const shadowRes = IS_TOUCH ? 2048 : 4096;
+sunLight.shadow.mapSize.set(shadowRes, shadowRes);
 sunLight.shadow.camera.near = 20;
 sunLight.shadow.camera.far = 650;
 const shadowExtent = 135;

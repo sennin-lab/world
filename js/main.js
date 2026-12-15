@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './core/diagnostics.js';
-import { state } from './core/config.js';
+import { state, MAX_PIXEL_RATIO } from './core/config.js';
 import { controls, renderer, composer, cinemaPass, bloomPass, fxaaPass, camera, skyMesh } from './core/scene.js';
 import { buildWorld, updateWorldAnimations } from './world/index.js';
 import { buildVehicles, updateVehicles } from './vehicles/vehicles.js';
@@ -32,7 +32,7 @@ controls.addEventListener('end', () => {
 window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
 
     camera.aspect = w / h;
     camera.updateProjectionMatrix();

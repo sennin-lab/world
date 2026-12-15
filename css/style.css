@@ -187,3 +187,53 @@ input[type="range"]::-webkit-slider-thumb {
     background: #0284c7;
     color: #ffffff;
 }
+
+html, body {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+}
+.stick-base {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    left: calc(22px + env(safe-area-inset-left, 0px));
+}
+#mobile-action-btns {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    right: calc(20px + env(safe-area-inset-right, 0px));
+}
+.mobile-act-btn {
+    -webkit-user-select: none;
+    user-select: none;
+    transition: transform 0.08s ease;
+}
+.mobile-act-btn:active {
+    transform: scale(0.94);
+}
+#control-panel {
+    touch-action: pan-y;
+}
+#fp-touch-hint {
+    display: none;
+    position: fixed;
+    top: 76px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 16;
+    pointer-events: none;
+}
+#rotate-hint {
+    display: none;
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 30;
+    pointer-events: auto;
+    text-align: center;
+}
+#fp-touch-hint.is-visible { display: block; }
+#rotate-hint.is-visible { display: block; }
+body.fp-touch #control-panel,
+body.fp-touch #toggle-panel-btn,
+body.fp-touch #fp-hint-banner {
+    display: none !important;
+}

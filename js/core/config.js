@@ -54,3 +54,6 @@ export const fpPlayer = {
     },
     stickMove: { x: 0, y: 0 }
 };
+
+export const IS_TOUCH = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+export const MAX_PIXEL_RATIO = IS_TOUCH ? 1.5 : 2;
